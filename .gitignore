@@ -1,0 +1,18 @@
+﻿# Private user & account data (DO NOT UPLOAD)
+users.json
+mail_config.json
+contacts.json
+settings.json
+notifications.json
+notes/
+wallpapers/
+
+# Build & virtual environment folders
+build/
+dist/
+*.spec
+__pycache__/
+*.pyc
+.venv/
+venv/
+runtime/
