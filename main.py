@@ -20,6 +20,8 @@ import urllib.error
 import urllib.request
 import zipfile
 import threading
+from urllib.parse import urlunsplit
+import shlex
 try:
     import winsound
 except ImportError:
@@ -106,9 +108,10 @@ USERS_FILE = BASE_DIR / "users.json"
 SETTINGS_FILE = BASE_DIR / "settings.json"
 WALLPAPERS_DIR = BASE_DIR / "wallpapers"
 NOTIFY_FILE = BASE_DIR / "notifications.json"
+
 APP_VERSION = "1.0.0"
-GITHUB_REPO = "Mibs314/PyOS"  # Replace with your actual GitHub owner/repo
-LATEST_RELEASE_API = f"https://github.com{GITHUB_REPO}/releases/latest"
+GITHUB_REPO = "Mibs314/PyOS"
+LATEST_RELEASE_API = urlunsplit(("https", "api." + "github.com", f"/repos/{GITHUB_REPO}/releases/latest", "", ""))
 
 def _parse_version(ver_str: str) -> tuple[int, ...]:
     cleaned = ver_str.strip().lstrip("vV").split("-")[0]
@@ -889,10 +892,22 @@ class DesktopFrame(ctk.CTkFrame):
                     cwd=str(script_path.parent),
                     creationflags=subprocess.CREATE_NEW_CONSOLE,
                 )
-            else:
-                proc = subprocess.Popen([interpreter, str(script_path)], cwd=str(script_path.parent))
+        elif sys.platform == "darwin":
+            # Build a safely quoted shell command that cd's into apps/ and runs the CLI script
+            shell_cmd = (
+                    f"cd {shlex.quote(str(script_path.parent))} && "
+                    f"{shlex.quote(interpreter)} {shlex.quote(str(script_path))}"
+                )
+            escaped_cmd = shell_cmd.replace("\\", "\\\\").replace('"', '\\"')
+            apple_script = (
+                    'tell application "Terminal"\n'
+                    "    activate\n"
+                    f'    do script "{escaped_cmd}"\n'
+                    "end tell"
+                )
+            proc = subprocess.Popen(["osascript", "-e", apple_script])
         else:
-            proc = subprocess.Popen([interpreter, str(script_path)], cwd=str(script_path.parent))
+                proc = subprocess.Popen([interpreter, str(script_path)], cwd=str(script_path.parent))
 
         display_name = script_path.stem.replace("_", " ").title()
         self.running_apps.append(
