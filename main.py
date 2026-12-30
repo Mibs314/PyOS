@@ -82,6 +82,13 @@ def get_python_interpreters() -> tuple[str | None, str | None]:
         py_gui = str(pyw) if os.name == "nt" and pyw.exists() else py_cli
         return py_cli, py_gui
 
+    # Check bundled portable runtime/ folder first (Windows PyOS_Portable)
+    if os.name == "nt":
+        bundled_cli = BASE_DIR / "runtime" / "python.exe"
+        bundled_gui = BASE_DIR / "runtime" / "pythonw.exe"
+        if bundled_cli.is_file():
+            return str(bundled_cli), str(bundled_gui if bundled_gui.is_file() else bundled_cli)
+
     if sys.platform == "darwin":
         mac_candidates = [
             "/Library/Frameworks/Python.framework/Versions/Current/bin/python3",
@@ -95,6 +102,34 @@ def get_python_interpreters() -> tuple[str | None, str | None]:
     py_cli = shutil.which("python") or shutil.which("python3")
     py_gui = shutil.which("pythonw") or py_cli
     return py_cli, py_gui
+
+
+def _clean_child_env() -> dict[str, str]:
+    """Strips PyInstaller _MEIPASS / Tcl / Tk environment variables so child Python runtimes boot cleanly."""
+    env = os.environ.copy()
+    for var in (
+        "TCL_LIBRARY",
+        "TK_LIBRARY",
+        "PYTHONHOME",
+        "PYTHONPATH",
+        "_MEIPASS2",
+        "_PYI_ARCHIVE_FILE",
+        "_PYI_APPLICATION_HOME_DIR",
+        "_PYI_PARENT_PROCESS_LEVEL",
+    ):
+        env.pop(var, None)
+
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass and "PATH" in env:
+        meipass_norm = os.path.normcase(os.path.abspath(meipass))
+        parts = [
+            p for p in env["PATH"].split(os.pathsep)
+            if p and os.path.normcase(os.path.abspath(p)) != meipass_norm
+        ]
+        env["PATH"] = os.pathsep.join(parts)
+
+    return env
+
 
 
 
@@ -1030,12 +1065,15 @@ class DesktopFrame(ctk.CTkFrame):
             )
             return
 
+        child_env = _clean_child_env()
+
         if cli_mode:
             if os.name == "nt":
                 cmd = f'"{interpreter}" "{script_path}" & echo. & pause'
                 proc = subprocess.Popen(
                     f'cmd.exe /c "title {script_path.stem} && {cmd}"',
                     cwd=str(script_path.parent),
+                    env=child_env,
                     creationflags=subprocess.CREATE_NEW_CONSOLE,
                 )
             elif sys.platform == "darwin":
@@ -1050,12 +1088,19 @@ class DesktopFrame(ctk.CTkFrame):
                     f'    do script "{escaped_cmd}"\n'
                     "end tell"
                 )
-                proc = subprocess.Popen(["osascript", "-e", apple_script])
+                proc = subprocess.Popen(["osascript", "-e", apple_script], env=child_env)
             else:
-                proc = subprocess.Popen([interpreter, str(script_path)], cwd=str(script_path.parent))
+                proc = subprocess.Popen(
+                    [interpreter, str(script_path)],
+                    cwd=str(script_path.parent),
+                    env=child_env,
+                )
         else:
-            proc = subprocess.Popen([interpreter, str(script_path)], cwd=str(script_path.parent))
-
+            proc = subprocess.Popen(
+                [interpreter, str(script_path)],
+                cwd=str(script_path.parent),
+                env=child_env,
+            )
 
         display_name = script_path.stem.replace("_", " ").title()
         self.running_apps.append(
@@ -1067,6 +1112,7 @@ class DesktopFrame(ctk.CTkFrame):
             }
         )
         self._render_taskbar()
+
     def _poll_running_apps(self) -> None:
         """Removes apps whose processes have exited and refreshes the taskbar."""
         if not self.winfo_exists():
