@@ -118,7 +118,7 @@ SETTINGS_FILE = BASE_DIR / "settings.json"
 WALLPAPERS_DIR = BASE_DIR / "wallpapers"
 NOTIFY_FILE = BASE_DIR / "notifications.json"
 
-APP_VERSION = "1.0.4"
+APP_VERSION = "1.0.5"
 GITHUB_REPO = "Mibs314/PyOS"
 LATEST_RELEASE_API = urlunsplit(("https", "api." + "github.com", f"/repos/{GITHUB_REPO}/releases/latest", "", ""))
 RELEASES_PAGE_URL = urlunsplit(("https", "github.com", f"/{GITHUB_REPO}/releases/latest", "", ""))
@@ -308,7 +308,7 @@ def focus_process_window(pid: int) -> bool:
             return True
         except OSError:
             return False
-
+    return False
 HASH_ITERS = 600_000
 MAX_ATTEMPTS = 5
 LOCKOUT_SECONDS = 30
@@ -1442,9 +1442,12 @@ if "%ERRORLEVEL%"=="0" (
 )
 move /Y "{staged_target}" "{current_exe}" >NUL
 timeout /t 2 /nobreak >NUL
+set "_MEIPASS2="
+set "_PYI_APPLICATION_HOME_DIR="
 start "" "{current_exe}"
 del "%~f0"
 """
+
         bat_path.write_text(bat_script, encoding="utf-8")
         self.close_all_apps()
 
