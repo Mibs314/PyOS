@@ -1,0 +1,92 @@
+name: Build and Release PyOS
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pyinstaller customtkinter pillow psutil
+
+      - name: Build PyOS.exe and apps.zip
+        shell: pwsh
+        run: |
+          python -m PyInstaller --clean -y --onefile --noconsole --icon pyos.ico --add-data "pyos.ico;." --collect-all customtkinter --collect-all PIL --name PyOS main.py
+          Compress-Archive -Path .\apps\*.py -DestinationPath .\dist\apps.zip -Force
+
+      - name: Upload Windows release assets
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-release-files
+          path: |
+            dist/PyOS.exe
+            dist/apps.zip
+          archive: false
+
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install pyinstaller customtkinter pillow psutil
+
+      - name: Build PyOS.app and PyOS-macOS.zip
+        run: |
+          python3 -m PyInstaller --clean -y --windowed --collect-all customtkinter --collect-all PIL --name PyOS main.py
+          mkdir -p dist/PyOS_macOS
+          cp -R dist/PyOS.app dist/PyOS_macOS/
+          cp -R apps dist/PyOS_macOS/
+          ditto -c -k --sequesterRsrc --keepParent dist/PyOS_macOS dist/PyOS-macOS.zip
+
+      - name: Upload macOS release asset
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-release-file
+          path: dist/PyOS-macOS.zip
+          archive: false
+
+  publish-release:
+    needs: [build-windows, build-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          name: PyOS ${{ github.ref_name }}
+          generate_release_notes: true
+          files: |
+            release-assets/PyOS.exe
+            release-assets/apps.zip
+            release-assets/PyOS-macOS.zip
