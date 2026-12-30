@@ -118,7 +118,7 @@ SETTINGS_FILE = BASE_DIR / "settings.json"
 WALLPAPERS_DIR = BASE_DIR / "wallpapers"
 NOTIFY_FILE = BASE_DIR / "notifications.json"
 
-APP_VERSION = "1.0.2"
+APP_VERSION = "1.0.3"
 GITHUB_REPO = "Mibs314/PyOS"
 LATEST_RELEASE_API = urlunsplit(("https", "api." + "github.com", f"/repos/{GITHUB_REPO}/releases/latest", "", ""))
 RELEASES_PAGE_URL = urlunsplit(("https", "github.com", f"/{GITHUB_REPO}/releases/latest", "", ""))
@@ -1219,8 +1219,9 @@ class DesktopFrame(ctk.CTkFrame):
 
 
     # --- Auto-Updater (PyOS.exe + Default apps.zip) ---
+    # --- Auto-Updater (Windows PyOS.exe + macOS PyOS-macOS.zip + Default apps.zip) ---
     def check_for_updates(self, silent: bool = False) -> None:
-        """Checks GitHub Releases in the background for a newer PyOS.exe and apps.zip."""
+        """Checks GitHub Releases in the background for newer PyOS binaries and apps.zip."""
         if hasattr(self, "update_btn") and self.update_btn.winfo_exists():
             self.update_btn.configure(state="disabled", text="Checking...")
 
@@ -1241,18 +1242,24 @@ class DesktopFrame(ctk.CTkFrame):
                 assets = payload.get("assets") or []
 
                 exe_url = None
+                mac_zip_url = None
                 apps_zip_url = None
                 for asset in assets:
                     name = str(asset.get("name", "")).lower()
                     url = asset.get("browser_download_url")
                     if name == "pyos.exe" or (name.startswith("pyos") and name.endswith(".exe")):
                         exe_url = url
+                    elif name == "pyos-macos.zip" or ("macos" in name and name.endswith(".zip")):
+                        mac_zip_url = url
                     elif name == "apps.zip":
                         apps_zip_url = url
 
+                platform_bin_url = mac_zip_url if sys.platform == "darwin" else exe_url
                 self.after(
                     0,
-                    lambda: self._on_update_checked(latest_tag, exe_url, apps_zip_url, notes, None, silent),
+                    lambda: self._on_update_checked(
+                        latest_tag, platform_bin_url, apps_zip_url, notes, None, silent
+                    ),
                 )
             except Exception as err:
                 self.after(0, lambda e=str(err): self._on_update_checked("", None, None, "", e, silent))
@@ -1262,7 +1269,7 @@ class DesktopFrame(ctk.CTkFrame):
     def _on_update_checked(
         self,
         latest_tag: str,
-        exe_url: str | None,
+        bin_url: str | None,
         apps_zip_url: str | None,
         notes: str,
         error: str | None,
@@ -1287,31 +1294,19 @@ class DesktopFrame(ctk.CTkFrame):
 
         short_notes = notes[:300] + ("..." if len(notes) > 300 else "")
 
-        # On macOS (or non-Windows systems), offer to update default apps and open the Releases page
-        if os.name != "nt":
-            prompt = (
-                f"PyOS {latest_tag} is available! (You are running v{APP_VERSION}.)\n\n"
-                f"Release Notes:\n{short_notes}\n\n"
-                f"Open the GitHub Releases page to download PyOS-macOS.zip"
-                f"{' (and update default apps now)' if apps_zip_url else ''}?"
-            )
-            if messagebox.askyesno("PyOS Update Available", prompt):
-                if apps_zip_url:
-                    self._download_and_apply_update(None, apps_zip_url, latest_tag)
-                webbrowser.open_new_tab(RELEASES_PAGE_URL)
-            return
-
-        if not exe_url and not apps_zip_url:
+        if not bin_url and not apps_zip_url:
             if not silent:
-                messagebox.showinfo(
+                if messagebox.askyesno(
                     "Update Available",
-                    f"PyOS {latest_tag} is out, but no PyOS.exe or apps.zip asset was attached.",
-                )
+                    f"PyOS {latest_tag} is out, but no release binary was attached.\n"
+                    f"Open the GitHub Releases page in your browser?",
+                ):
+                    webbrowser.open_new_tab(RELEASES_PAGE_URL)
             return
 
         included = []
-        if exe_url:
-            included.append("PyOS Hub (PyOS.exe)")
+        if bin_url:
+            included.append("PyOS Hub (PyOS.app)" if sys.platform == "darwin" else "PyOS Hub (PyOS.exe)")
         if apps_zip_url:
             included.append("Default Apps (apps.zip)")
 
@@ -1324,9 +1319,10 @@ class DesktopFrame(ctk.CTkFrame):
             f"Install now? (Your custom apps, users, icons, and settings will be preserved.)"
         )
         if messagebox.askyesno("PyOS Update Available", prompt):
-            self._download_and_apply_update(exe_url, apps_zip_url, latest_tag)
+            self._download_and_apply_update(bin_url, apps_zip_url, latest_tag)
+
     def _download_and_apply_update(
-        self, exe_url: str | None, apps_zip_url: str | None, version_tag: str
+        self, bin_url: str | None, apps_zip_url: str | None, version_tag: str
     ) -> None:
         if hasattr(self, "update_btn") and self.update_btn.winfo_exists():
             self.update_btn.configure(state="disabled", text="Updating...")
@@ -1338,6 +1334,7 @@ class DesktopFrame(ctk.CTkFrame):
                 headers = {"User-Agent": f"PyOS-Updater/{APP_VERSION}"}
                 updated_apps_count = 0
 
+                # 1. Download and extract default apps.zip (preserves user-added custom apps)
                 if apps_zip_url:
                     staged_zip = tmp_dir / f"pyos_apps_{os.getpid()}.zip"
                     req_zip = urllib.request.Request(apps_zip_url, headers=headers)
@@ -1347,28 +1344,93 @@ class DesktopFrame(ctk.CTkFrame):
                     updated_apps_count = self._extract_default_apps(staged_zip)
                     staged_zip.unlink(missing_ok=True)
 
-                staged_exe: Path | None = None
-                if exe_url and getattr(sys, "frozen", False):
-                    staged_exe = tmp_dir / f"PyOS_update_{os.getpid()}.exe"
-                    req_exe = urllib.request.Request(exe_url, headers=headers)
-                    with urllib.request.urlopen(req_exe, timeout=60) as resp:
-                        staged_exe.write_bytes(resp.read())
+                # 2. Stage platform binary if running as a compiled executable / .app bundle
+                staged_target: Path | None = None
+                if bin_url and getattr(sys, "frozen", False):
+                    if sys.platform == "darwin":
+                        staged_mac_zip = tmp_dir / f"PyOS_mac_{os.getpid()}.zip"
+                        extract_dir = tmp_dir / f"pyos_extract_{os.getpid()}"
+                        req_mac = urllib.request.Request(bin_url, headers=headers)
+                        with urllib.request.urlopen(req_mac, timeout=90) as resp:
+                            data = resp.read()
 
-                self.after(0, lambda: self._finish_update(staged_exe, updated_apps_count, version_tag))
+                        if len(data) < 1_000_000 or not data.startswith(b"PK"):
+                            raise RuntimeError("Downloaded PyOS-macOS.zip was invalid or incomplete.")
+                        staged_mac_zip.write_bytes(data)
+
+                        shutil.rmtree(extract_dir, ignore_errors=True)
+                        extract_dir.mkdir(parents=True, exist_ok=True)
+                        subprocess.run(
+                            ["ditto", "-x", "-k", str(staged_mac_zip), str(extract_dir)],
+                            check=True,
+                        )
+                        staged_mac_zip.unlink(missing_ok=True)
+
+                        found_apps = list(extract_dir.rglob("PyOS.app"))
+                        if not found_apps:
+                            raise RuntimeError("PyOS.app was not found inside PyOS-macOS.zip.")
+                        staged_target = found_apps[0]
+                    else:
+                        staged_exe = tmp_dir / f"PyOS_update_{os.getpid()}.exe"
+                        req_exe = urllib.request.Request(bin_url, headers=headers)
+                        with urllib.request.urlopen(req_exe, timeout=90) as resp:
+                            data = resp.read()
+
+                        if len(data) < 1_000_000 or not data.startswith(b"MZ"):
+                            raise RuntimeError("Downloaded PyOS.exe was invalid or incomplete.")
+                        staged_exe.write_bytes(data)
+                        staged_target = staged_exe
+
+                self.after(0, lambda: self._finish_update(staged_target, updated_apps_count, version_tag))
             except Exception as err:
                 self.after(0, lambda e=str(err): self._on_download_failed(e))
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _launch_updater_script(self, staged_exe: Path) -> None:
-        """Swaps PyOS.exe after this process exits on Windows, or opens Releases on macOS."""
+    def _launch_updater_script(self, staged_target: Path) -> None:
+        """Swaps PyOS.exe (Windows) or PyOS.app (macOS) after this process exits, then relaunches."""
+        pid = os.getpid()
+
+        if sys.platform == "darwin":
+            exe_path = Path(sys.executable).absolute()
+            if ".app" not in exe_path.parts:
+                webbrowser.open_new_tab(RELEASES_PAGE_URL)
+                return
+
+            current_app = next(p for p in exe_path.parents if p.suffix == ".app")
+            sh_path = Path(tempfile.gettempdir()) / f"pyos_swap_{pid}.sh"
+            extract_root = staged_target.parent
+
+            sh_script = f"""#!/bin/bash
+while kill -0 {pid} 2>/dev/null; do
+    sleep 1
+done
+rm -rf {shlex.quote(str(current_app))}
+mv {shlex.quote(str(staged_target))} {shlex.quote(str(current_app))}
+xattr -cr {shlex.quote(str(current_app))} 2>/dev/null || true
+rm -rf {shlex.quote(str(extract_root))}
+sleep 1
+open -n {shlex.quote(str(current_app))}
+rm -f "$0"
+"""
+            sh_path.write_text(sh_script, encoding="utf-8")
+            sh_path.chmod(0o755)
+            self.close_all_apps()
+
+            subprocess.Popen(
+                ["/bin/bash", str(sh_path)],
+                start_new_session=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            self.winfo_toplevel().destroy()
+            sys.exit(0)
+
         if os.name != "nt":
-            staged_exe.unlink(missing_ok=True)
             webbrowser.open_new_tab(RELEASES_PAGE_URL)
             return
 
         current_exe = Path(sys.executable).resolve()
-        pid = os.getpid()
         bat_path = Path(tempfile.gettempdir()) / f"pyos_swap_{pid}.bat"
 
         bat_script = f"""@echo off
@@ -1378,7 +1440,7 @@ if "%ERRORLEVEL%"=="0" (
     timeout /t 1 /nobreak >NUL
     goto wait_loop
 )
-move /Y "{staged_exe}" "{current_exe}" >NUL
+move /Y "{staged_target}" "{current_exe}" >NUL
 timeout /t 2 /nobreak >NUL
 start "" "{current_exe}"
 del "%~f0"
@@ -1393,6 +1455,8 @@ del "%~f0"
         )
         self.winfo_toplevel().destroy()
         sys.exit(0)
+
+
 
     def _extract_default_apps(self, zip_path: Path) -> int:
         """Extracts .py files from apps.zip into APPS_DIR without deleting custom user apps."""

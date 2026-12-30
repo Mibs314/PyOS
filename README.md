@@ -16,7 +16,8 @@ A self-contained, desktop-style Python environment built with **CustomTkinter**.
   * Bottom taskbar showing active apps with hover tooltips, one-click window focus, and process termination.
   * Built-in **+ Add App** importer to install external `.py` scripts.
 * **Cross-Process Notification System:** Floating toast banners (`notifications.json`) with toggleable sound alerts.
-* **Built-In Auto-Updater:** Checks GitHub Releases for newer versions of `PyOS.exe` and default `apps.zip` while preserving user accounts, custom apps, icons, and settings.
+* **Built-In Auto-Updater (Windows & macOS):** Checks GitHub Releases for newer versions of `PyOS.exe` (Windows), `PyOS.app` (macOS), and default `apps.zip`—automatically downloading, swapping, and relaunching PyOS while preserving user accounts, custom apps, icons, and settings.
+
 
 ### Included Default Apps (`apps/`)
 * **Notes:** Rich text/code editor with a saved notes sidebar, word counter, and File Manager integration.
@@ -40,23 +41,19 @@ A self-contained, desktop-style Python environment built with **CustomTkinter**.
    *(If Windows SmartScreen displays a prompt for an unrecognized app, click **More info -> Run anyway**.)*
 4. Create a local username and password on the first-time setup screen, then sign in.
 
-### Option 2: macOS (or Running from Source)
-1. Make sure **Python 3.10+** (with Tkinter support) is installed on your Mac.
-2. Clone or download this repository:
+### Option 2: macOS (`PyOS-macOS.zip` or Running from Source)
+1. **Using the Prebuilt App (`PyOS-macOS.zip`):**
+   * Download **`PyOS-macOS.zip`** from the [Releases](https://github.com) page and extract it in Finder.
+   * Make sure **Python 3.10+** (with Tkinter) and the required packages (`pip3 install customtkinter pillow psutil`) are installed so child apps can launch.
+   * **Right-click (or Control-click) `PyOS.app` -> Open -> Open** on first launch to approve macOS Gatekeeper.
+   * To update later, click the version badge in the top bar—PyOS will automatically download, replace, and relaunch `PyOS.app` alongside any updated default apps.
+2. **Running from Source:**
    ```bash
    git clone https://github.com
    cd PyOS
-   ```
-3. Install the required libraries:
-   ```bash
    pip3 install customtkinter pillow psutil
-   ```
-4. Launch PyOS:
-   ```bash
    python3 main.py
    ```
-
----
 
 ## Project Structure
 
