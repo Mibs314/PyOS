@@ -26,7 +26,7 @@ try:
     import winsound
 except ImportError:
     winsound = None
-
+import webbrowser
 
 
 GUI_MODULES = {
@@ -121,6 +121,7 @@ NOTIFY_FILE = BASE_DIR / "notifications.json"
 APP_VERSION = "1.0.2"
 GITHUB_REPO = "Mibs314/PyOS"
 LATEST_RELEASE_API = urlunsplit(("https", "api." + "github.com", f"/repos/{GITHUB_REPO}/releases/latest", "", ""))
+RELEASES_PAGE_URL = urlunsplit(("https", "github.com", f"/{GITHUB_REPO}/releases/latest", "", ""))
 
 def _parse_version(ver_str: str) -> tuple[int, ...]:
     cleaned = ver_str.strip().lstrip("vV").split("-")[0]
@@ -265,9 +266,6 @@ def get_app_icon(script_path: Path, size: int = 44) -> ctk.CTkImage:
         canvas.alpha_composite(cropped, (paste_x, paste_y))
 
     return ctk.CTkImage(light_image=canvas, dark_image=canvas, size=(size, size))
-
-
-    return ctk.CTkImage(light_image=canvas, dark_image=canvas, size=(size, size))
 def focus_process_window(pid: int) -> bool:
     """Brings a visible window for the given PID to the foreground on Windows or macOS."""
     if os.name == "nt":
@@ -310,29 +308,6 @@ def focus_process_window(pid: int) -> bool:
             return True
         except OSError:
             return False
-
-    return False
-
-
-    def enum_cb(hwnd, _lparam):
-        if user32.IsWindowVisible(hwnd):
-            proc_id = ctypes.c_ulong()
-            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(proc_id))
-            if proc_id.value == pid:
-                matched_hwnds.append(hwnd)
-        return True
-
-    user32.EnumWindows(WNDENUMPROC(enum_cb), 0)
-
-    if not matched_hwnds:
-        return False
-
-    hwnd = matched_hwnds[0]
-    SW_RESTORE = 9
-    if user32.IsIconic(hwnd):
-        user32.ShowWindow(hwnd, SW_RESTORE)
-    user32.SetForegroundWindow(hwnd)
-    return True
 
 HASH_ITERS = 600_000
 MAX_ATTEMPTS = 5
@@ -986,22 +961,24 @@ class DesktopFrame(ctk.CTkFrame):
                     cwd=str(script_path.parent),
                     creationflags=subprocess.CREATE_NEW_CONSOLE,
                 )
-        elif sys.platform == "darwin":
-            # Build a safely quoted shell command that cd's into apps/ and runs the CLI script
-            shell_cmd = (
+            elif sys.platform == "darwin":
+                shell_cmd = (
                     f"cd {shlex.quote(str(script_path.parent))} && "
                     f"{shlex.quote(interpreter)} {shlex.quote(str(script_path))}"
                 )
-            escaped_cmd = shell_cmd.replace("\\", "\\\\").replace('"', '\\"')
-            apple_script = (
+                escaped_cmd = shell_cmd.replace("\\", "\\\\").replace('"', '\\"')
+                apple_script = (
                     'tell application "Terminal"\n'
                     "    activate\n"
                     f'    do script "{escaped_cmd}"\n'
                     "end tell"
                 )
-            proc = subprocess.Popen(["osascript", "-e", apple_script])
-        else:
+                proc = subprocess.Popen(["osascript", "-e", apple_script])
+            else:
                 proc = subprocess.Popen([interpreter, str(script_path)], cwd=str(script_path.parent))
+        else:
+            proc = subprocess.Popen([interpreter, str(script_path)], cwd=str(script_path.parent))
+
 
         display_name = script_path.stem.replace("_", " ").title()
         self.running_apps.append(
@@ -1308,6 +1285,22 @@ class DesktopFrame(ctk.CTkFrame):
                 )
             return
 
+        short_notes = notes[:300] + ("..." if len(notes) > 300 else "")
+
+        # On macOS (or non-Windows systems), offer to update default apps and open the Releases page
+        if os.name != "nt":
+            prompt = (
+                f"PyOS {latest_tag} is available! (You are running v{APP_VERSION}.)\n\n"
+                f"Release Notes:\n{short_notes}\n\n"
+                f"Open the GitHub Releases page to download PyOS-macOS.zip"
+                f"{' (and update default apps now)' if apps_zip_url else ''}?"
+            )
+            if messagebox.askyesno("PyOS Update Available", prompt):
+                if apps_zip_url:
+                    self._download_and_apply_update(None, apps_zip_url, latest_tag)
+                webbrowser.open_new_tab(RELEASES_PAGE_URL)
+            return
+
         if not exe_url and not apps_zip_url:
             if not silent:
                 messagebox.showinfo(
@@ -1322,7 +1315,6 @@ class DesktopFrame(ctk.CTkFrame):
         if apps_zip_url:
             included.append("Default Apps (apps.zip)")
 
-        short_notes = notes[:300] + ("..." if len(notes) > 300 else "")
         prompt = (
             f"A new version of PyOS is available!\n\n"
             f"Current version: v{APP_VERSION}\n"
@@ -1333,7 +1325,6 @@ class DesktopFrame(ctk.CTkFrame):
         )
         if messagebox.askyesno("PyOS Update Available", prompt):
             self._download_and_apply_update(exe_url, apps_zip_url, latest_tag)
-
     def _download_and_apply_update(
         self, exe_url: str | None, apps_zip_url: str | None, version_tag: str
     ) -> None:
@@ -1347,7 +1338,6 @@ class DesktopFrame(ctk.CTkFrame):
                 headers = {"User-Agent": f"PyOS-Updater/{APP_VERSION}"}
                 updated_apps_count = 0
 
-                # 1. Download and extract default apps.zip (preserves user-added custom apps)
                 if apps_zip_url:
                     staged_zip = tmp_dir / f"pyos_apps_{os.getpid()}.zip"
                     req_zip = urllib.request.Request(apps_zip_url, headers=headers)
@@ -1357,7 +1347,6 @@ class DesktopFrame(ctk.CTkFrame):
                     updated_apps_count = self._extract_default_apps(staged_zip)
                     staged_zip.unlink(missing_ok=True)
 
-                # 2. Download new PyOS.exe if attached and running as compiled executable
                 staged_exe: Path | None = None
                 if exe_url and getattr(sys, "frozen", False):
                     staged_exe = tmp_dir / f"PyOS_update_{os.getpid()}.exe"
@@ -1370,6 +1359,39 @@ class DesktopFrame(ctk.CTkFrame):
                 self.after(0, lambda e=str(err): self._on_download_failed(e))
 
         threading.Thread(target=worker, daemon=True).start()
+
+    def _launch_updater_script(self, staged_exe: Path) -> None:
+        """Swaps PyOS.exe after this process exits on Windows, or opens Releases on macOS."""
+        if os.name != "nt":
+            staged_exe.unlink(missing_ok=True)
+            webbrowser.open_new_tab(RELEASES_PAGE_URL)
+            return
+
+        current_exe = Path(sys.executable).resolve()
+        pid = os.getpid()
+        bat_path = Path(tempfile.gettempdir()) / f"pyos_swap_{pid}.bat"
+
+        bat_script = f"""@echo off
+:wait_loop
+tasklist /FI "PID eq {pid}" 2>NUL | find /I "{pid}" >NUL
+if "%ERRORLEVEL%"=="0" (
+    timeout /t 1 /nobreak >NUL
+    goto wait_loop
+)
+move /Y "{staged_exe}" "{current_exe}" >NUL
+start "" "{current_exe}"
+del "%~f0"
+"""
+        bat_path.write_text(bat_script, encoding="utf-8")
+        self.close_all_apps()
+
+        subprocess.Popen(
+            ["cmd.exe", "/c", str(bat_path)],
+            creationflags=subprocess.CREATE_NO_WINDOW,
+            close_fds=True,
+        )
+        self.winfo_toplevel().destroy()
+        sys.exit(0)
 
     def _extract_default_apps(self, zip_path: Path) -> int:
         """Extracts .py files from apps.zip into APPS_DIR without deleting custom user apps."""
@@ -1414,35 +1436,6 @@ class DesktopFrame(ctk.CTkFrame):
             "Apps Updated",
             f"Updated {updated_apps} default app file(s) from {version_tag}.",
         )
-
-    def _launch_updater_script(self, staged_exe: Path) -> None:
-        """Swaps PyOS.exe after this process exits, then relaunches."""
-        current_exe = Path(sys.executable).resolve()
-        pid = os.getpid()
-        bat_path = Path(tempfile.gettempdir()) / f"pyos_swap_{pid}.bat"
-
-        bat_script = f"""@echo off
-:wait_loop
-tasklist /FI "PID eq {pid}" 2>NUL | find /I "{pid}" >NUL
-if "%ERRORLEVEL%"=="0" (
-    timeout /t 1 /nobreak >NUL
-    goto wait_loop
-)
-move /Y "{staged_exe}" "{current_exe}" >NUL
-start "" "{current_exe}"
-del "%~f0"
-"""
-        bat_path.write_text(bat_script, encoding="utf-8")
-        self.close_all_apps()
-
-        subprocess.Popen(
-            ["cmd.exe", "/c", str(bat_path)],
-            creationflags=subprocess.CREATE_NO_WINDOW,
-            close_fds=True,
-        )
-        self.winfo_toplevel().destroy()
-        sys.exit(0)
-
 
 
 class PyOS(ctk.CTk):
