@@ -1379,6 +1379,7 @@ if "%ERRORLEVEL%"=="0" (
     goto wait_loop
 )
 move /Y "{staged_exe}" "{current_exe}" >NUL
+timeout /t 2 /nobreak >NUL
 start "" "{current_exe}"
 del "%~f0"
 """
