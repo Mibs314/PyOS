@@ -75,33 +75,42 @@ def is_cli_script(script_path: Path) -> bool:
 
 
 def get_python_interpreters() -> tuple[str | None, str | None]:
-    """Finds (python_cli, python_gui) prioritizing a bundled portable runtime."""
+    """Finds (python_cli, python_gui) paths even when frozen with PyInstaller."""
     if not getattr(sys, "frozen", False):
         py_cli = sys.executable
         pyw = Path(py_cli).with_name("pythonw.exe")
         py_gui = str(pyw) if os.name == "nt" and pyw.exists() else py_cli
         return py_cli, py_gui
 
-    # 1. Check for bundled portable runtime next to PyOS.exe
-    bundled_cli = BASE_DIR / "runtime" / "python.exe"
-    bundled_gui = BASE_DIR / "runtime" / "pythonw.exe"
-    if bundled_cli.exists():
-        py_cli = str(bundled_cli)
-        py_gui = str(bundled_gui) if bundled_gui.exists() else py_cli
-        return py_cli, py_gui
+    if sys.platform == "darwin":
+        mac_candidates = [
+            "/Library/Frameworks/Python.framework/Versions/Current/bin/python3",
+            "/opt/homebrew/bin/python3",
+            "/usr/local/bin/python3",
+        ]
+        for candidate in mac_candidates:
+            if Path(candidate).is_file():
+                return candidate, candidate
 
-    # 2. Fallback to system Python if installed on the host PC
     py_cli = shutil.which("python") or shutil.which("python3")
     py_gui = shutil.which("pythonw") or py_cli
     return py_cli, py_gui
 
 
+
 # --- Configuration ---
 # --- Configuration ---
 if getattr(sys, "frozen", False):
-    BASE_DIR = Path(sys.executable).resolve().parent
+    exe_path = Path(sys.executable).absolute()
+    if sys.platform == "darwin" and ".app" in exe_path.parts:
+        app_bundle = next(p for p in exe_path.parents if p.suffix == ".app")
+        BASE_DIR = app_bundle.parent
+    else:
+        BASE_DIR = exe_path.parent
 else:
     BASE_DIR = Path(__file__).resolve().parent
+
+
 
 APPS_DIR = BASE_DIR / "apps"
 USERS_FILE = BASE_DIR / "users.json"
@@ -219,13 +228,50 @@ def get_app_icon(script_path: Path, size: int = 44) -> ctk.CTkImage:
 
     return ctk.CTkImage(light_image=canvas, dark_image=canvas, size=(size, size))
 def focus_process_window(pid: int) -> bool:
-    """Finds a visible top-level window for the given PID, restores it if minimized, and brings it to focus."""
-    if os.name != "nt":
-        return False
+    """Brings a visible window for the given PID to the foreground on Windows or macOS."""
+    if os.name == "nt":
+        user32 = ctypes.windll.user32
+        WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+        matched_hwnds: list[int] = []
 
-    user32 = ctypes.windll.user32
-    WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
-    matched_hwnds: list[int] = []
+        def enum_cb(hwnd, _lparam):
+            if user32.IsWindowVisible(hwnd):
+                proc_id = ctypes.c_ulong()
+                user32.GetWindowThreadProcessId(hwnd, ctypes.byref(proc_id))
+                if proc_id.value == pid:
+                    matched_hwnds.append(hwnd)
+            return True
+
+        user32.EnumWindows(WNDENUMPROC(enum_cb), 0)
+
+        if not matched_hwnds:
+            return False
+
+        hwnd = matched_hwnds[0]
+        SW_RESTORE = 9
+        if user32.IsIconic(hwnd):
+            user32.ShowWindow(hwnd, SW_RESTORE)
+        user32.SetForegroundWindow(hwnd)
+        return True
+
+    if sys.platform == "darwin":
+        apple_script = (
+            'tell application "System Events"\n'
+            f"    set frontmost of (first process whose unix id is {int(pid)}) to true\n"
+            "end tell"
+        )
+        try:
+            subprocess.Popen(
+                ["osascript", "-e", apple_script],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            return True
+        except OSError:
+            return False
+
+    return False
+
 
     def enum_cb(hwnd, _lparam):
         if user32.IsWindowVisible(hwnd):
