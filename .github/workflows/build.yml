@@ -83,12 +83,17 @@ jobs:
         with:
           path: release-assets
           merge-multiple: true
+          skip-decompress: true
+
+      - name: List downloaded assets
+        run: ls -la release-assets
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v3
         with:
           name: PyOS ${{ github.ref_name }}
           generate_release_notes: true
+          fail_on_unmatched_files: true
           files: |
             release-assets/PyOS.exe
             release-assets/apps.zip
