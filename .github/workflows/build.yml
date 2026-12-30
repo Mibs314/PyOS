@@ -31,13 +31,16 @@ jobs:
           python -m PyInstaller --clean -y --onefile --noconsole --icon pyos.ico --add-data "pyos.ico;." --collect-all customtkinter --collect-all PIL --name PyOS main.py
           Compress-Archive -Path .\apps\*.py -DestinationPath .\dist\apps.zip -Force
 
-      - name: Upload Windows release assets
+      - name: Upload PyOS.exe
         uses: actions/upload-artifact@v7
         with:
-          name: windows-release-files
-          path: |
-            dist/PyOS.exe
-            dist/apps.zip
+          path: dist/PyOS.exe
+          archive: false
+
+      - name: Upload apps.zip
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/apps.zip
           archive: false
 
   build-macos:
