@@ -118,7 +118,7 @@ SETTINGS_FILE = BASE_DIR / "settings.json"
 WALLPAPERS_DIR = BASE_DIR / "wallpapers"
 NOTIFY_FILE = BASE_DIR / "notifications.json"
 
-APP_VERSION = "1.0.6"
+APP_VERSION = "1.0.7"
 GITHUB_REPO = "Mibs314/PyOS"
 LATEST_RELEASE_API = urlunsplit(("https", "api." + "github.com", f"/repos/{GITHUB_REPO}/releases/latest", "", ""))
 RELEASES_PAGE_URL = urlunsplit(("https", "github.com", f"/{GITHUB_REPO}/releases/latest", "", ""))
@@ -1443,22 +1443,25 @@ if "%ERRORLEVEL%"=="0" (
 move /Y "{staged_target}" "{current_exe}" >NUL
 timeout /t 2 /nobreak >NUL
 set "PYINSTALLER_RESET_ENVIRONMENT=1"
-set "_MEIPASS2="
-set "_PYI_APPLICATION_HOME_DIR="
-explorer.exe "{current_exe}"
+start "" "{current_exe}"
 del "%~f0"
 """
 
         bat_path.write_text(bat_script, encoding="utf-8")
         self.close_all_apps()
 
+        clean_env = os.environ.copy()
+        clean_env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+
         subprocess.Popen(
             ["cmd.exe", "/c", str(bat_path)],
+            env=clean_env,
             creationflags=subprocess.CREATE_NO_WINDOW,
             close_fds=True,
         )
         self.winfo_toplevel().destroy()
         sys.exit(0)
+
 
 
     def _extract_default_apps(self, zip_path: Path) -> int:
