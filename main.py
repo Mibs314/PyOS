@@ -118,7 +118,7 @@ SETTINGS_FILE = BASE_DIR / "settings.json"
 WALLPAPERS_DIR = BASE_DIR / "wallpapers"
 NOTIFY_FILE = BASE_DIR / "notifications.json"
 
-APP_VERSION = "1.0.8"
+APP_VERSION = "1.0.9"
 GITHUB_REPO = "Mibs314/PyOS"
 LATEST_RELEASE_API = urlunsplit(("https", "api." + "github.com", f"/repos/{GITHUB_REPO}/releases/latest", "", ""))
 RELEASES_PAGE_URL = urlunsplit(("https", "github.com", f"/{GITHUB_REPO}/releases/latest", "", ""))
@@ -628,7 +628,8 @@ class DesktopFrame(ctk.CTkFrame):
         self.running_apps: list[dict] = []  # Each entry: {"name": str, "proc": subprocess.Popen, "mode": str}
 
         self.grid_columnconfigure(0, weight=1)
-        self.grid_rowconfigure(1, weight=1)
+        self.grid_rowconfigure(2, weight=1)
+
         # --- Top Bar ---
         topbar = ctk.CTkFrame(self, height=54, corner_radius=12)
         topbar.grid(row=0, column=0, sticky="ew", padx=16, pady=(16, 8))
@@ -678,6 +679,43 @@ class DesktopFrame(ctk.CTkFrame):
             command=self.lock_now,
         ).grid(row=0, column=7, padx=(6, 16))
 
+        # --- Live Search Bar (Ctrl+K / Cmd+K) ---
+        search_bar = ctk.CTkFrame(self, height=42, corner_radius=10)
+        search_bar.grid(row=1, column=0, sticky="ew", padx=16, pady=(0, 6))
+        search_bar.grid_columnconfigure(1, weight=1)
+
+        ctk.CTkLabel(search_bar, text="🔍", font=("Segoe UI", 14)).grid(
+            row=0, column=0, padx=(12, 6), pady=6
+        )
+        self.search_var = tk.StringVar()
+        self.search_var.trace_add("write", lambda *_: self.load_apps())
+
+        self.search_entry = ctk.CTkEntry(
+            search_bar,
+            textvariable=self.search_var,
+            placeholder_text="Search apps by name or type (Ctrl+K) — press Enter to launch top match...",
+            height=30,
+            border_width=0,
+            fg_color="transparent",
+        )
+        self.search_entry.grid(row=0, column=1, sticky="ew", padx=4, pady=6)
+        self.search_entry.bind("<Return>", self._launch_first_search_match)
+        self.search_entry.bind("<Escape>", lambda _: self._clear_search())
+
+        self.clear_search_btn = ctk.CTkButton(
+            search_bar,
+            text="✕",
+            width=28,
+            height=26,
+            fg_color="transparent",
+            hover_color="gray30",
+            command=self._clear_search,
+        )
+        self.clear_search_btn.grid(row=0, column=2, padx=(4, 10), pady=6)
+
+        root_win = self.winfo_toplevel()
+        root_win.bind("<Control-k>", self._focus_search, add="+")
+        root_win.bind("<Command-k>", self._focus_search, add="+")
 
         # --- Center App Grid Container ---
                 # Center App Grid Container (transparent so wallpaper shows behind cards)
@@ -687,14 +725,14 @@ class DesktopFrame(ctk.CTkFrame):
             fg_color="transparent",
         )
         self._setup_wallpaper_layer()
-        self.scroll.grid(row=1, column=0, sticky="nsew", padx=16, pady=(8, 6))
+        self.scroll.grid(row=2, column=0, sticky="nsew", padx=16, pady=(4, 6))
         for col in range(3):
             self.scroll.grid_columnconfigure(col, weight=1)
 
 
         # --- Bottom PyOS Taskbar ---
         taskbar = ctk.CTkFrame(self, height=48, corner_radius=12)
-        taskbar.grid(row=2, column=0, sticky="ew", padx=16, pady=(4, 14))
+        taskbar.grid(row=3, column=0, sticky="ew", padx=16, pady=(4, 14))
         taskbar.grid_columnconfigure(1, weight=1)
 
         ctk.CTkLabel(
@@ -810,12 +848,32 @@ class DesktopFrame(ctk.CTkFrame):
         self._accent_buttons = []
 
         APPS_DIR.mkdir(exist_ok=True)
-        scripts = sorted(p for p in APPS_DIR.glob("*.py") if not p.name.startswith("_"))
+        all_scripts = sorted(p for p in APPS_DIR.glob("*.py") if not p.name.startswith("_"))
+        query = self.search_var.get().strip().lower() if hasattr(self, "search_var") else ""
+
+        if query:
+            scripts = [
+                p for p in all_scripts
+                if query in p.stem.replace("_", " ").lower()
+                or query in p.name.lower()
+                or (query in ("cli", "terminal") and is_cli_script(p))
+                or (query == "gui" and not is_cli_script(p))
+            ]
+        else:
+            scripts = all_scripts
+
+        self._visible_scripts = scripts
 
         if not scripts:
+            current_query = self.search_var.get().strip() if hasattr(self, "search_var") else ""
+            empty_msg = (
+                f"No matching apps found for '{current_query}'."
+                if current_query
+                else "No apps found. Click '+ Add App' above to import a .py script."
+            )
             empty_lbl = ctk.CTkLabel(
                 canvas,
-                text="No apps found. Click '+ Add App' above to import a .py script.",
+                text=empty_msg,
                 text_color="gray85",
                 fg_color=("gray85", "gray20"),
                 corner_radius=10,
@@ -826,6 +884,8 @@ class DesktopFrame(ctk.CTkFrame):
             win_id = canvas.create_window(320, 120, window=empty_lbl, anchor="center")
             self._card_window_ids.append(win_id)
             return
+
+
 
         for script in scripts:
             card = ctk.CTkFrame(canvas, corner_radius=12)
@@ -890,7 +950,23 @@ class DesktopFrame(ctk.CTkFrame):
 
         self._apply_accent_color(_load_pyos_settings().get("accent_color", DEFAULT_ACCENT))
         self.after(20, self._layout_canvas_cards)
+    def _focus_search(self, _event=None) -> str:
+        if hasattr(self, "search_entry") and self.search_entry.winfo_exists():
+            self.search_entry.focus_set()
+            self.search_entry.select_range(0, "end")
+        return "break"
 
+    def _clear_search(self) -> None:
+        if hasattr(self, "search_var"):
+            self.search_var.set("")
+        if hasattr(self, "search_entry") and self.search_entry.winfo_exists():
+            self.search_entry.focus_set()
+
+    def _launch_first_search_match(self, _event=None) -> None:
+        matches = getattr(self, "_visible_scripts", [])
+        if matches:
+            self.launch_app(matches[0])
+            self._clear_search()
     def _layout_canvas_cards(self) -> None:
         """Measures actual card dimensions and arranges them without overlap over the wallpaper."""
         if not self.winfo_exists() or not getattr(self, "_card_window_ids", None):
