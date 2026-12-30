@@ -172,7 +172,7 @@ APP_ICON_PRESETS = {
     "app_store": ("#12b886", "🛍"),
     "image_viewer": ("#be4bdb", "🖼"),
     "messages": ("#339af0", "✉"),
-    "calendar": ("#e8590c", "📅")
+    "calendar_app": ("#e8590c", "📅")
 }
 
 FALLBACK_COLORS = ["#228be6", "#40c057", "#7950f2", "#f59f00", "#e64980", "#15aabf"]
