@@ -5,6 +5,9 @@ from tkinter import messagebox
 import customtkinter as ctk
 import psutil
 
+from _theme_sync import init_theme, sync_live_theme
+
+init_theme()
 
 
 class SystemMonitorApp(ctk.CTk):
@@ -62,6 +65,7 @@ class SystemMonitorApp(ctk.CTk):
         self.task_scroll.grid(row=1, column=0, sticky="nsew")
         self.task_scroll.grid_columnconfigure(0, weight=1)
 
+        sync_live_theme(self)
         self._update_metrics()
         self.refresh_tasks()
 

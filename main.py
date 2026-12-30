@@ -118,7 +118,7 @@ SETTINGS_FILE = BASE_DIR / "settings.json"
 WALLPAPERS_DIR = BASE_DIR / "wallpapers"
 NOTIFY_FILE = BASE_DIR / "notifications.json"
 
-APP_VERSION = "1.0.1"
+APP_VERSION = "1.0.2"
 GITHUB_REPO = "Mibs314/PyOS"
 LATEST_RELEASE_API = urlunsplit(("https", "api." + "github.com", f"/repos/{GITHUB_REPO}/releases/latest", "", ""))
 
@@ -960,6 +960,13 @@ class DesktopFrame(ctk.CTkFrame):
 
     # --- Process Launching & Taskbar Tracking ---
     def launch_app(self, script_path: Path) -> None:
+        if script_path.stem.lower() == "task_manager":
+            for index, entry in enumerate(self.running_apps):
+                same_script = entry["path"].resolve() == script_path.resolve()
+                if same_script and entry["proc"].poll() is None:
+                    self.focus_running_app(index)
+                    return
+
         cli_mode = is_cli_script(script_path)
         py_cli, py_gui = get_python_interpreters()
         interpreter = py_cli if cli_mode else py_gui

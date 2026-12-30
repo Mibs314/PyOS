@@ -1,4 +1,5 @@
 import importlib
+import sys
 import webbrowser
 from urllib.parse import quote_plus, urlsplit
 
@@ -22,7 +23,7 @@ SEARCH_ENGINES = {
 
 
 class Pynternet(ctk.CTk):
-    def __init__(self):
+    def __init__(self, initial_url=HOME_URL):
         super().__init__()
         self.title("Pynternet")
         sync_live_theme(self)
@@ -39,7 +40,7 @@ class Pynternet(ctk.CTk):
         self.bind_all("<Button-1>", lambda event: event.widget.focus_force(), add="+")
         self._on_engine_change(self.engine_menu.get())
         if self.embedded_browser is not None:
-            self.open_url(HOME_URL)
+            self.open_url(initial_url)
 
     def _build_navbar(self):
         navbar = ctk.CTkFrame(self, corner_radius=0)
@@ -223,5 +224,6 @@ class Pynternet(ctk.CTk):
 
 
 if __name__ == "__main__":
-    app = Pynternet()
+    initial_url = sys.argv[1] if len(sys.argv) > 1 else HOME_URL
+    app = Pynternet(initial_url=initial_url)
     app.mainloop()

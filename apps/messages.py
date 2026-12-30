@@ -7,16 +7,17 @@ import mimetypes
 from pathlib import Path
 import smtplib
 import ssl
+import subprocess
 import sys
 import threading
 from tkinter import filedialog, messagebox
 import customtkinter as ctk
 from urllib.parse import urlsplit
-import webbrowser
 
 from _notify import send_notification
 
 APPS_DIR = Path(__file__).resolve().parent
+PYOS_BROWSER = APPS_DIR / "browser.py"
 PYOS_DIR = APPS_DIR.parent
 SETTINGS_FILE = PYOS_DIR / "settings.json"
 MAIL_CONFIG_FILE = PYOS_DIR / "mail_config.json"
@@ -724,7 +725,28 @@ class PyOSMailApp(ctk.CTk):
     def _open_selected_webmail(self) -> None:
         preset = PROVIDER_PRESETS.get(self.preset_menu.get())
         if preset:
-            webbrowser.open_new_tab(preset["web_url"])
+            self._open_in_pyos_browser(preset["web_url"])
+
+    def _open_in_pyos_browser(self, url: str) -> None:
+        if not PYOS_BROWSER.is_file():
+            messagebox.showerror(
+                "Browser Unavailable",
+                f"Could not find PyOS Browser at:\n{PYOS_BROWSER}",
+                parent=self,
+            )
+            return
+
+        try:
+            subprocess.Popen(
+                [sys.executable, str(PYOS_BROWSER), url],
+                cwd=str(APPS_DIR),
+            )
+        except OSError as err:
+            messagebox.showerror(
+                "Browser Unavailable",
+                f"Could not open PyOS Browser:\n{err}",
+                parent=self,
+            )
 
     def _show_password_help(self) -> None:
         choice = self.preset_menu.get()
@@ -742,7 +764,7 @@ class PyOSMailApp(ctk.CTk):
             f"Would you like to open the {provider_name} App Password page in your browser now?"
         )
         if messagebox.askyesno("How App Passwords Work", explanation, parent=self):
-            webbrowser.open_new_tab(preset["help_url"])
+            self._open_in_pyos_browser(preset["help_url"])
 
 
     @staticmethod
