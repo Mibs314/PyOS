@@ -118,7 +118,7 @@ SETTINGS_FILE = BASE_DIR / "settings.json"
 WALLPAPERS_DIR = BASE_DIR / "wallpapers"
 NOTIFY_FILE = BASE_DIR / "notifications.json"
 
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.0.1"
 GITHUB_REPO = "Mibs314/PyOS"
 LATEST_RELEASE_API = urlunsplit(("https", "api." + "github.com", f"/repos/{GITHUB_REPO}/releases/latest", "", ""))
 
@@ -177,6 +177,10 @@ FALLBACK_COLORS = ["#228be6", "#40c057", "#7950f2", "#f59f00", "#e64980", "#15aa
 
 def get_app_icon(script_path: Path, size: int = 44) -> ctk.CTkImage:
     """Loads icons/<stem>.png if present, or draws a pixel-centered rounded app badge."""
+    # Boost logical size slightly on macOS Retina displays so cards & dock icons feel balanced
+    if sys.platform == "darwin":
+        size = int(size * 1.35)
+
     ICONS_DIR.mkdir(exist_ok=True)
     custom_png = ICONS_DIR / f"{script_path.stem}.png"
 
@@ -188,7 +192,8 @@ def get_app_icon(script_path: Path, size: int = 44) -> ctk.CTkImage:
         except Exception:
             pass
 
-    px = size * 2
+    # Render at 3x resolution so CTkImage stays sharp on Retina / 4K displays
+    px = size * 3
     stem = script_path.stem.lower()
     if stem in APP_ICON_PRESETS:
         bg_hex, badge_text = APP_ICON_PRESETS[stem]
@@ -197,34 +202,70 @@ def get_app_icon(script_path: Path, size: int = 44) -> ctk.CTkImage:
         parts = [p[0].upper() for p in stem.split("_") if p]
         badge_text = "".join(parts[:2]) or "PY"
 
-    # Strip variation selector (\ufe0f) so Segoe UI Emoji doesn't add phantom right/bottom padding
     clean_glyph = badge_text.replace("\ufe0f", "")
 
     canvas = Image.new("RGBA", (px, px), (0, 0, 0, 0))
     draw = ImageDraw.Draw(canvas)
     draw.rounded_rectangle((0, 0, px - 1, px - 1), radius=int(px * 0.24), fill=bg_hex)
 
+    # Include both Windows and macOS system font paths so Pillow never falls back to the tiny bitmap font
+    font_candidates = (
+        "/System/Library/Fonts/Apple Color Emoji.ttc",
+        "/System/Library/Fonts/SFNS.ttf",
+        "/System/Library/Fonts/Helvetica.ttc",
+        "/Library/Fonts/Arial.ttf",
+        "seguiemj.ttf",
+        "segoeui.ttf",
+        "arial.ttf",
+    )
     font = None
-    for font_name in ("seguiemj.ttf", "segoeui.ttf", "arial.ttf"):
+    font_px = int(px * 0.46)
+    for font_name in font_candidates:
         try:
-            font = ImageFont.truetype(font_name, size=int(px * 0.44))
-            break
+            # Apple Color Emoji .ttc requires explicit strike size (e.g. 64 or 96) if scalable size fails
+            if "Apple Color Emoji" in font_name:
+                for strike in (96, 64, 48, 32):
+                    try:
+                        font = ImageFont.truetype(font_name, size=strike)
+                        break
+                    except OSError:
+                        continue
+            else:
+                font = ImageFont.truetype(font_name, size=font_px)
+            if font is not None:
+                break
         except OSError:
             continue
-    if font is None:
-        font = ImageFont.load_default()
 
-    # Render glyph onto a larger temporary layer, crop to visible ink, and paste dead-center
+    if font is None:
+        try:
+            font = ImageFont.load_default(size=font_px)
+        except TypeError:
+            font = ImageFont.load_default()
+
+    # Render glyph onto a temporary layer, crop to visible ink, and scale cleanly to fit the badge
     tmp = Image.new("RGBA", (px * 2, px * 2), (0, 0, 0, 0))
     tmp_draw = ImageDraw.Draw(tmp)
-    tmp_draw.text((px, px), clean_glyph, fill="white", font=font, anchor="mm")
+    try:
+        tmp_draw.text((px, px), clean_glyph, fill="white", font=font, anchor="mm", embedded_color=True)
+    except TypeError:
+        tmp_draw.text((px, px), clean_glyph, fill="white", font=font, anchor="mm")
 
     ink_box = tmp.getbbox()
     if ink_box:
         cropped = tmp.crop(ink_box)
-        paste_x = (px - cropped.width) // 2
-        paste_y = (px - cropped.height) // 2
+        target_dim = int(px * 0.56)
+        scale = min(target_dim / cropped.width, target_dim / cropped.height)
+        new_w = max(1, int(cropped.width * scale))
+        new_h = max(1, int(cropped.height * scale))
+        cropped = cropped.resize((new_w, new_h), Image.Resampling.LANCZOS)
+
+        paste_x = (px - new_w) // 2
+        paste_y = (px - new_h) // 2
         canvas.alpha_composite(cropped, (paste_x, paste_y))
+
+    return ctk.CTkImage(light_image=canvas, dark_image=canvas, size=(size, size))
+
 
     return ctk.CTkImage(light_image=canvas, dark_image=canvas, size=(size, size))
 def focus_process_window(pid: int) -> bool:
