@@ -4,6 +4,23 @@ import customtkinter as ctk
 
 PYOS_DIR = Path(__file__).resolve().parent.parent
 SETTINGS_FILE = PYOS_DIR / "settings.json"
+SETTINGS_PATH = Path(__file__).resolve().parent.parent / "settings.json"
+
+
+def get_accent_color(default: str = "#1971c2") -> str:
+    """Returns the user's saved PyOS accent hex color, falling back to the active CTk button theme."""
+    if SETTINGS_PATH.exists():
+        try:
+            data = json.loads(SETTINGS_PATH.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and data.get("accent_color"):
+                return str(data["accent_color"])
+        except (OSError, json.JSONDecodeError):
+            pass
+    try:
+        fg = ctk.ThemeManager.theme["CTkButton"]["fg_color"]
+        return fg[1] if isinstance(fg, (list, tuple)) else str(fg)
+    except Exception:
+        return default
 
 
 def _read_settings() -> dict:
