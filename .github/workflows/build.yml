@@ -1,3 +1,14 @@
+name: Build and Release PyOS
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+jobs:
   build-windows:
     runs-on: windows-latest
     steps:
@@ -27,7 +38,7 @@
           Copy-Item "dist\PyOS.exe" -Destination "$portable\" -Force
           Copy-Item "apps\*.py" -Destination "$portable\apps\" -Force
 
-          # 3. Download Python 3.12.8 Windows embeddable zip (constructed safely without URL mangling)
+          # 3. Download Python 3.12.8 Windows embeddable zip
           $pyZipUrl = "https" + "://www.python.org/ftp/python/3.12.8/python-3.12.8-embed-amd64.zip"
           Invoke-WebRequest -Uri $pyZipUrl -OutFile "embed.zip"
           Expand-Archive -Path "embed.zip" -DestinationPath "$portable\runtime" -Force
@@ -67,3 +78,56 @@
         with:
           path: dist/PyOS_Portable.zip
           archive: false
+
+  build-macos:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install pyinstaller customtkinter pillow psutil
+
+      - name: Build PyOS.app and PyOS-macOS.zip
+        run: |
+          python3 -m PyInstaller --clean -y --windowed --collect-all customtkinter --collect-all PIL --name PyOS main.py
+          mkdir -p dist/PyOS_macOS
+          cp -R dist/PyOS.app dist/PyOS_macOS/
+          cp -R apps dist/PyOS_macOS/
+          ditto -c -k --sequesterRsrc --keepParent dist/PyOS_macOS dist/PyOS-macOS.zip
+          ls -lh dist/PyOS-macOS.zip
+
+      - name: Upload macOS release asset
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/PyOS-macOS.zip
+          archive: false
+
+  publish-release:
+    needs: [build-windows, build-macos]
+    if: always() && needs.build-windows.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: release-assets
+          merge-multiple: true
+          skip-decompress: true
+
+      - name: List downloaded assets
+        run: ls -la release-assets
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          name: PyOS ${{ github.ref_name }}
+          generate_release_notes: true
+          files: release-assets/*
