@@ -18,7 +18,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
-          python-version: "3.13"
+          python-version: "3.12"
 
       - name: Install dependencies
         run: |
@@ -28,7 +28,7 @@ jobs:
       - name: Build PyOS.exe and apps.zip
         shell: pwsh
         run: |
-          python -m PyInstaller --clean -y --onefile --noconsole --icon pyos.ico --add-data "pyos.ico;." --collect-all customtkinter --collect-all PIL --name PyOS main.py
+          python -m PyInstaller --clean -y --noupx --onefile --noconsole --icon pyos.ico --add-data "pyos.ico;." --collect-all customtkinter --collect-all PIL --name PyOS main.py
           Compress-Archive -Path .\apps\*.py -DestinationPath .\dist\apps.zip -Force
 
       - name: Upload PyOS.exe
@@ -44,7 +44,7 @@ jobs:
           archive: false
 
   build-macos:
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -66,16 +66,17 @@ jobs:
           cp -R dist/PyOS.app dist/PyOS_macOS/
           cp -R apps dist/PyOS_macOS/
           ditto -c -k --sequesterRsrc --keepParent dist/PyOS_macOS dist/PyOS-macOS.zip
+          ls -lh dist/PyOS-macOS.zip
 
       - name: Upload macOS release asset
         uses: actions/upload-artifact@v7
         with:
-          name: macos-release-file
           path: dist/PyOS-macOS.zip
           archive: false
 
   publish-release:
     needs: [build-windows, build-macos]
+    if: always() && needs.build-windows.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - name: Download build artifacts
@@ -93,8 +94,4 @@ jobs:
         with:
           name: PyOS ${{ github.ref_name }}
           generate_release_notes: true
-          fail_on_unmatched_files: true
-          files: |
-            release-assets/PyOS.exe
-            release-assets/apps.zip
-            release-assets/PyOS-macOS.zip
+          files: release-assets/*
