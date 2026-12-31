@@ -51,7 +51,7 @@ SETTINGS_FILE = BASE_DIR / "settings.json"
 WALLPAPERS_DIR = BASE_DIR / "wallpapers"
 NOTIFY_FILE = BASE_DIR / "notifications.json"
 
-APP_VERSION = "1.1.4"
+APP_VERSION = "1.1.5"
 GITHUB_REPO = "Mibs314/PyOS"
 LATEST_RELEASE_API = urlunsplit(("https", "api." + "github.com", f"/repos/{GITHUB_REPO}/releases/latest", "", ""))
 RELEASES_PAGE_URL = urlunsplit(("https", "github.com", f"/{GITHUB_REPO}/releases/latest", "", ""))
@@ -220,7 +220,8 @@ APP_ICON_PRESETS = {
     "app_store": ("#12b886", "🛍"),
     "image_viewer": ("#be4bdb", "🖼"),
     "messages": ("#339af0", "✉"),
-    "calendar_app": ("#e8590c", "📅")
+    "calendar_app": ("#e8590c", "📅"),
+    "snake": ("#2f9e44", "🐍")
 }
 
 FALLBACK_COLORS = ["#228be6", "#40c057", "#7950f2", "#f59f00", "#e64980", "#15aabf"]
@@ -1556,14 +1557,25 @@ class DesktopFrame(ctk.CTkFrame):
         pid = os.getpid()
 
         if sys.platform == "darwin":
-            exe_path = Path(sys.executable).absolute()
-            if ".app" not in exe_path.parts:
+            exe_path = Path(sys.executable).resolve()
+            current_app = next((p for p in exe_path.parents if p.suffix == ".app"), None)
+            if current_app is None:
                 webbrowser.open_new_tab(RELEASES_PAGE_URL)
                 return
 
-            current_app = next(p for p in exe_path.parents if p.suffix == ".app")
+            base_dir = current_app.parent
+            current_runtime = base_dir / "runtime"
+            staged_dir = staged_target.parent
+            staged_runtime = staged_dir / "runtime"
             sh_path = Path(tempfile.gettempdir()) / f"pyos_swap_{pid}.sh"
-            extract_root = staged_target.parent
+
+            runtime_swap_cmd = ""
+            if staged_runtime.is_dir():
+                runtime_swap_cmd = (
+                    f"rm -rf {shlex.quote(str(current_runtime))}\n"
+                    f"mv {shlex.quote(str(staged_runtime))} {shlex.quote(str(current_runtime))}\n"
+                    f"xattr -cr {shlex.quote(str(current_runtime))} 2>/dev/null || true\n"
+                )
 
             sh_script = f"""#!/bin/bash
 while kill -0 {pid} 2>/dev/null; do
@@ -1572,7 +1584,7 @@ done
 rm -rf {shlex.quote(str(current_app))}
 mv {shlex.quote(str(staged_target))} {shlex.quote(str(current_app))}
 xattr -cr {shlex.quote(str(current_app))} 2>/dev/null || true
-rm -rf {shlex.quote(str(extract_root))}
+{runtime_swap_cmd}rm -rf {shlex.quote(str(staged_dir))}
 sleep 1
 open -n {shlex.quote(str(current_app))}
 rm -f "$0"
@@ -1589,6 +1601,7 @@ rm -f "$0"
             )
             self.winfo_toplevel().destroy()
             sys.exit(0)
+
 
         if os.name != "nt":
             webbrowser.open_new_tab(RELEASES_PAGE_URL)
