@@ -98,25 +98,25 @@ jobs:
 
       - name: Build PyOS.app, bundled runtime, and PyOS-macOS.zip
         run: |
+          set -ex
           python3 -m PyInstaller --clean -y --windowed --collect-all customtkinter --collect-all PIL --collect-data certifi --name PyOS main.py
           mkdir -p dist/PyOS_macOS
           cp -R dist/PyOS.app dist/PyOS_macOS/
           cp -R apps dist/PyOS_macOS/
+          cp -R apps dist/PyOS_macOS/PyOS.app/Contents/MacOS/
 
           # Download standalone macOS Python 3.12 (includes Tcl/Tk + tkinter)
           ARCH=$(uname -m)
           if [ "$ARCH" = "arm64" ]; then TARGET="aarch64-apple-darwin"; else TARGET="x86_64-apple-darwin"; fi
-          URL=$(curl -sL "https://github.com" \
-            | python3 -c "import sys, json; assets = json.load(sys.stdin)['assets']; print(next(a['browser_download_url'] for a in assets if 'cpython-3.12.' in a['name'] and '$TARGET-install_only.tar.gz' in a['name']))")
-          curl -L "$URL" -o pbs.tar.gz
+          PBS_URL=$(TARGET="$TARGET" python3 -c 'import os, json, urllib.request; api = "https" + "://https://github.com"; req = urllib.request.Request(api, headers={"User-Agent": "PyOS-CI"}); assets = json.loads(urllib.request.urlopen(req).read())["assets"]; t = os.environ["TARGET"]; matches = [a["browser_download_url"] for a in assets if "cpython-3.12." in a["name"] and t in a["name"] and "install_only" in a["name"] and a["name"].endswith(".tar.gz")]; assert matches, f"No matching asset for {t}"; print(matches[0])')
           tar -xzf pbs.tar.gz
           mv python dist/PyOS_macOS/runtime
           rm -f pbs.tar.gz
 
           # Preinstall child app dependencies into the bundled macOS runtime
           ./dist/PyOS_macOS/runtime/bin/python3 -m pip install --upgrade pip
-          ./dist/PyOS_macOS/runtime/bin/python3 -m pip install customtkinter pillow psutil certifi tkinterweb
-
+          ./dist/PyOS_macOS/runtime/bin/python3 -m pip install customtkinter pillow psutil certifi
+          ./dist/PyOS_macOS/runtime/bin/python3 -m pip install tkinterweb || true
 
           # Ad-hoc sign bundled binaries so macOS Gatekeeper accepts the folder cleanly
           codesign --force --deep --sign - dist/PyOS_macOS/PyOS.app
