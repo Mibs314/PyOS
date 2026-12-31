@@ -33,6 +33,30 @@ try:
 except ImportError:
     certifi = None
 
+if getattr(sys, "frozen", False):
+    exe_path = Path(sys.executable).absolute()
+    if sys.platform == "darwin" and ".app" in exe_path.parts:
+        app_bundle = next(p for p in exe_path.parents if p.suffix == ".app")
+        BASE_DIR = app_bundle.parent
+    else:
+        BASE_DIR = exe_path.parent
+else:
+    BASE_DIR = Path(__file__).resolve().parent
+
+
+
+APPS_DIR = BASE_DIR / "apps"
+USERS_FILE = BASE_DIR / "users.json"
+SETTINGS_FILE = BASE_DIR / "settings.json"
+WALLPAPERS_DIR = BASE_DIR / "wallpapers"
+NOTIFY_FILE = BASE_DIR / "notifications.json"
+
+APP_VERSION = "1.1.1"
+GITHUB_REPO = "Mibs314/PyOS"
+LATEST_RELEASE_API = urlunsplit(("https", "api." + "github.com", f"/repos/{GITHUB_REPO}/releases/latest", "", ""))
+RELEASES_PAGE_URL = urlunsplit(("https", "github.com", f"/{GITHUB_REPO}/releases/latest", "", ""))
+
+
 def _get_ssl_context() -> ssl.SSLContext:
     """Uses certifi's bundled CA roots if installed so frozen builds don't depend on old OS root stores."""
     if certifi is not None:
@@ -146,28 +170,6 @@ def _clean_child_env() -> dict[str, str]:
 
 # --- Configuration ---
 # --- Configuration ---
-if getattr(sys, "frozen", False):
-    exe_path = Path(sys.executable).absolute()
-    if sys.platform == "darwin" and ".app" in exe_path.parts:
-        app_bundle = next(p for p in exe_path.parents if p.suffix == ".app")
-        BASE_DIR = app_bundle.parent
-    else:
-        BASE_DIR = exe_path.parent
-else:
-    BASE_DIR = Path(__file__).resolve().parent
-
-
-
-APPS_DIR = BASE_DIR / "apps"
-USERS_FILE = BASE_DIR / "users.json"
-SETTINGS_FILE = BASE_DIR / "settings.json"
-WALLPAPERS_DIR = BASE_DIR / "wallpapers"
-NOTIFY_FILE = BASE_DIR / "notifications.json"
-
-APP_VERSION = "1.1.0"
-GITHUB_REPO = "Mibs314/PyOS"
-LATEST_RELEASE_API = urlunsplit(("https", "api." + "github.com", f"/repos/{GITHUB_REPO}/releases/latest", "", ""))
-RELEASES_PAGE_URL = urlunsplit(("https", "github.com", f"/{GITHUB_REPO}/releases/latest", "", ""))
 
 def _parse_version(ver_str: str) -> tuple[int, ...]:
     cleaned = ver_str.strip().lstrip("vV").split("-")[0]
@@ -1111,18 +1113,21 @@ class DesktopFrame(ctk.CTkFrame):
                 [interpreter, str(script_path)],
                 cwd=str(script_path.parent),
                 env=child_env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                text=True,
             )
 
-        display_name = script_path.stem.replace("_", " ").title()
-        self.running_apps.append(
-            {
-                "name": display_name,
-                "path": script_path,
-                "proc": proc,
-                "mode": "CLI" if cli_mode else "GUI",
-            }
-        )
-        self._render_taskbar()
+            def _watch_early_crash(p=proc, name=script_path.name):
+                try:
+                    _, err = p.communicate(timeout=1.0)
+                    if p.returncode not in (0, None) and err:
+                        self.after(0, lambda: messagebox.showerror(f"{name} Error", err[-800:]))
+                except subprocess.TimeoutExpired:
+                    pass
+
+            threading.Thread(target=_watch_early_crash, daemon=True).start()
 
     def _poll_running_apps(self) -> None:
         """Removes apps whose processes have exited and refreshes the taskbar."""
@@ -1486,7 +1491,7 @@ class DesktopFrame(ctk.CTkFrame):
                         staged_mac_zip = tmp_dir / f"PyOS_mac_{os.getpid()}.zip"
                         extract_dir = tmp_dir / f"pyos_extract_{os.getpid()}"
                         req_mac = urllib.request.Request(bin_url, headers=headers)
-                        with urllib.request.urlopen(req_mac, timeout=90) as resp:
+                        with urllib.request.urlopen(req_mac, timeout=90, context=_get_ssl_context()) as resp:
                             data = resp.read()
 
                         if len(data) < 1_000_000 or not data.startswith(b"PK"):
