@@ -99,22 +99,51 @@ jobs:
       - name: Build PyOS.app, bundled runtime, and PyOS-macOS.zip
         run: |
           set -ex
-          # Generate macOS pyos.icns from pyos.ico using Pillow + iconutil
-          mkdir -p pyos.iconset
-          python3 -c '
+          # Generate macOS pyos.icns safely from pyos.ico
+          ICON_ARG=""
+          if [ -f "pyos.ico" ]; then
+            mkdir -p pyos.iconset
+            python3 -c '
           from PIL import Image
-          im = Image.open("pyos.ico").convert("RGBA")
+          im = Image.open("pyos.ico")
+          # Pick the largest available frame inside pyos.ico
+          if getattr(im, "n_frames", 1) > 1:
+              best = max(range(im.n_frames), key=lambda i: (im.seek(i) or im.size[0]))
+              im.seek(best)
+          im = im.convert("RGBA")
           for sz in (16, 32, 128, 256, 512):
               im.resize((sz, sz), Image.Resampling.LANCZOS).save(f"pyos.iconset/icon_{sz}x{sz}.png")
               im.resize((sz * 2, sz * 2), Image.Resampling.LANCZOS).save(f"pyos.iconset/icon_{sz}x{sz}@2x.png")
           '
-          iconutil -c icns pyos.iconset -o pyos.icns
+            if iconutil -c icns pyos.iconset -o pyos.icns; then
+              ICON_ARG="--icon pyos.icns"
+            fi
+          fi
 
-          python3 -m PyInstaller --clean -y --windowed --icon pyos.icns --collect-all customtkinter --collect-all PIL --collect-data certifi --name PyOS main.py
+          python3 -m PyInstaller --clean -y --windowed $ICON_ARG --collect-all customtkinter --collect-all PIL --collect-data certifi --name PyOS main.py
           mkdir -p dist/PyOS_macOS
           cp -R dist/PyOS.app dist/PyOS_macOS/
           cp -R apps dist/PyOS_macOS/
           cp -R apps dist/PyOS_macOS/PyOS.app/Contents/MacOS/
+
+          # Download standalone macOS Python 3.12 (includes Tcl/Tk + tkinter)
+          ARCH=$(uname -m)
+          if [ "$ARCH" = "arm64" ]; then TARGET="aarch64-apple-darwin"; else TARGET="x86_64-apple-darwin"; fi
+          PBS_URL=$(TARGET="$TARGET" python3 -c 'import os, json, urllib.request, urllib.parse; api = urllib.parse.urlunsplit(("https", "api." + "github.com", "/repos/astral-sh/python-build-standalone/releases/latest", "", "")); req = urllib.request.Request(api, headers={"User-Agent": "PyOS-CI"}); assets = json.loads(urllib.request.urlopen(req).read())["assets"]; t = os.environ["TARGET"]; matches = [a["browser_download_url"] for a in assets if "cpython-3.12." in a["name"] and t in a["name"] and "install_only" in a["name"] and a["name"].endswith(".tar.gz")]; assert matches, f"No matching asset for {t}"; print(matches[0])')
+          curl -fL "$PBS_URL" -o pbs.tar.gz
+          tar -xzf pbs.tar.gz
+          mv python dist/PyOS_macOS/runtime
+          rm -f pbs.tar.gz
+
+          # Preinstall child app dependencies into the bundled macOS runtime
+          ./dist/PyOS_macOS/runtime/bin/python3 -m pip install --upgrade pip
+          ./dist/PyOS_macOS/runtime/bin/python3 -m pip install --prefer-binary customtkinter pillow psutil certifi
+          ./dist/PyOS_macOS/runtime/bin/python3 -m pip install --prefer-binary tkinterweb || true
+
+          # Ad-hoc sign bundled binaries so macOS Gatekeeper accepts the folder cleanly
+          codesign --force --deep --sign - dist/PyOS_macOS/PyOS.app
+          ditto -c -k --sequesterRsrc --keepParent dist/PyOS_macOS dist/PyOS-macOS.zip
+          ls -lh dist/PyOS-macOS.zip
 
 
 
