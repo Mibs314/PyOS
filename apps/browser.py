@@ -4,7 +4,7 @@ import webbrowser
 from urllib.parse import urlencode, urlsplit, urlunsplit
 import customtkinter as ctk
 from tkinter import messagebox
-
+import tkinterweb
 from _theme_sync import init_theme, sync_live_theme
 
 # 1. Apply saved appearance mode & accent color before creating widgets
@@ -237,34 +237,45 @@ class Pynternet(ctk.CTk):
         if self.embedded_browser is not None:
             return
 
+        # 1. Try tkwebview (Windows Edge WebView2)
         try:
             webview_module = importlib.import_module("tkwebview")
-        except (ImportError, OSError) as error:
-            self._show_embedded_error(error)
-            return
-
-        try:
             self.embedded_browser = webview_module.TkWebview(master=self.embedded_frame)
+            self._embedded_backend = "tkwebview"
+            self.embedded_browser.grid(row=0, column=0, sticky="nsew")
+            self.embedded_frame.grid_columnconfigure(0, weight=1)
+            self.embedded_frame.grid_rowconfigure(0, weight=1)
+            return
+        except Exception:
+            pass
+
+        # 2. Fallback to tkinterweb (cross-platform embedded HTML widget for macOS/Linux/Windows)
+        try:
+            tkweb_module = importlib.import_module("tkinterweb")
+            self.embedded_browser = tkweb_module.HtmlFrame(self.embedded_frame, messages_enabled=False)
+            self._embedded_backend = "tkinterweb"
+            self.embedded_browser.grid(row=0, column=0, sticky="nsew")
+            self.embedded_frame.grid_columnconfigure(0, weight=1)
+            self.embedded_frame.grid_rowconfigure(0, weight=1)
+            return
         except Exception as error:
             self._show_embedded_error(error)
-            return
-
-        self.embedded_browser.grid(row=0, column=0, sticky="nsew")
-        self.embedded_frame.grid_columnconfigure(0, weight=1)
-        self.embedded_frame.grid_rowconfigure(0, weight=1)
 
     def _show_embedded_error(self, error):
         self.embedded_frame.grid_remove()
         self.landing_frame.grid()
+        self.engine_menu.set("Google")
         self.status_label.configure(
-            text="Embedded browser unavailable. Install tkwebview and the Microsoft Edge WebView2 Runtime."
+            text="Embedded browser unavailable—switched to Google (external browser). Install 'tkinterweb' for macOS/Linux embedded browsing."
         )
-        messagebox.showerror(
-            "Embedded Browser Unavailable",
-            "Could not initialize the embedded browser:\n"
+        messagebox.showinfo(
+            "Switched to External Browser",
+            "Embedded browser backend is not installed on this OS:\n"
             f"{error}\n\n"
-            "Install tkwebview and the Microsoft Edge WebView2 Runtime, then restart PyOS.",
+            "Pynternet switched to Google (opens in your default browser). "
+            "To enable embedded browsing on macOS/Linux, install 'tkinterweb'.",
         )
+
 
     def _format_url(self, raw_input):
         text = raw_input.strip()
@@ -316,7 +327,11 @@ class Pynternet(ctk.CTk):
             if self.embedded_browser is None:
                 return
 
-            self.embedded_browser.navigate(url)
+            if getattr(self, "_embedded_backend", "") == "tkinterweb":
+                self.embedded_browser.load_website(url)
+            else:
+                self.embedded_browser.navigate(url)
+
             self.url_entry.delete(0, "end")
             self.url_entry.insert(0, url)
             self._add_recent_url(url)

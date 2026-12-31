@@ -51,7 +51,7 @@ SETTINGS_FILE = BASE_DIR / "settings.json"
 WALLPAPERS_DIR = BASE_DIR / "wallpapers"
 NOTIFY_FILE = BASE_DIR / "notifications.json"
 
-APP_VERSION = "1.1.2"
+APP_VERSION = "1.1.3"
 GITHUB_REPO = "Mibs314/PyOS"
 LATEST_RELEASE_API = urlunsplit(("https", "api." + "github.com", f"/repos/{GITHUB_REPO}/releases/latest", "", ""))
 RELEASES_PAGE_URL = urlunsplit(("https", "github.com", f"/{GITHUB_REPO}/releases/latest", "", ""))
@@ -125,6 +125,10 @@ def get_python_interpreters() -> tuple[str | None, str | None]:
             return str(bundled_cli), str(bundled_gui if bundled_gui.is_file() else bundled_cli)
 
     if sys.platform == "darwin":
+        bundled_mac = BASE_DIR / "runtime" / "bin" / "python3"
+        if bundled_mac.is_file():
+            return str(bundled_mac), str(bundled_mac)
+
         mac_candidates = [
             "/Library/Frameworks/Python.framework/Versions/Current/bin/python3",
             "/opt/homebrew/bin/python3",
@@ -133,10 +137,6 @@ def get_python_interpreters() -> tuple[str | None, str | None]:
         for candidate in mac_candidates:
             if Path(candidate).is_file():
                 return candidate, candidate
-
-    py_cli = shutil.which("python") or shutil.which("python3")
-    py_gui = shutil.which("pythonw") or py_cli
-    return py_cli, py_gui
 
 
 def _clean_child_env() -> dict[str, str]:
