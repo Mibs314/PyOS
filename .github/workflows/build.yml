@@ -108,7 +108,8 @@ jobs:
           # Download standalone macOS Python 3.12 (includes Tcl/Tk + tkinter)
           ARCH=$(uname -m)
           if [ "$ARCH" = "arm64" ]; then TARGET="aarch64-apple-darwin"; else TARGET="x86_64-apple-darwin"; fi
-          PBS_URL=$(TARGET="$TARGET" python3 -c 'import os, json, urllib.request; api = "https" + "://https://github.com"; req = urllib.request.Request(api, headers={"User-Agent": "PyOS-CI"}); assets = json.loads(urllib.request.urlopen(req).read())["assets"]; t = os.environ["TARGET"]; matches = [a["browser_download_url"] for a in assets if "cpython-3.12." in a["name"] and t in a["name"] and "install_only" in a["name"] and a["name"].endswith(".tar.gz")]; assert matches, f"No matching asset for {t}"; print(matches[0])')
+          PBS_URL=$(TARGET="$TARGET" python3 -c 'import os, json, urllib.request; api = "https://api.github.com/repos/astral-sh/python-build-standalone/releases/latest"; req = urllib.request.Request(api, headers={"User-Agent": "PyOS-CI"}); assets = json.loads(urllib.request.urlopen(req).read())["assets"]; t = os.environ["TARGET"]; matches = [a["browser_download_url"] for a in assets if "cpython-3.12." in a["name"] and t in a["name"] and "install_only" in a["name"] and not "stripped" in a["name"] and a["name"].endswith(".tar.gz")]; assert matches, f"No matching asset for {t}"; print(matches[0])')
+          curl -fL "$PBS_URL" -o pbs.tar.gz
           tar -xzf pbs.tar.gz
           mv python dist/PyOS_macOS/runtime
           rm -f pbs.tar.gz
