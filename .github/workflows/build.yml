@@ -58,8 +58,7 @@ jobs:
           }
 
           # 5. Install GUI & app dependencies into portable runtime
-          python -m pip install --target "$portable\runtime\Lib\site-packages" customtkinter pillow psutil certifi
-
+          python -m pip install --target "$portable\runtime\Lib\site-packages" customtkinter pillow psutil certifi tkwebview
           # 6. Compress into dist\PyOS_Portable.zip
           Compress-Archive -Path $portable -DestinationPath "dist\PyOS_Portable.zip" -Force
 

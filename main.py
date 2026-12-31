@@ -51,7 +51,7 @@ SETTINGS_FILE = BASE_DIR / "settings.json"
 WALLPAPERS_DIR = BASE_DIR / "wallpapers"
 NOTIFY_FILE = BASE_DIR / "notifications.json"
 
-APP_VERSION = "1.1.1"
+APP_VERSION = "1.1.2"
 GITHUB_REPO = "Mibs314/PyOS"
 LATEST_RELEASE_API = urlunsplit(("https", "api." + "github.com", f"/repos/{GITHUB_REPO}/releases/latest", "", ""))
 RELEASES_PAGE_URL = urlunsplit(("https", "github.com", f"/{GITHUB_REPO}/releases/latest", "", ""))
@@ -316,14 +316,15 @@ def get_app_icon(script_path: Path, size: int = 44) -> ctk.CTkImage:
 
     return ctk.CTkImage(light_image=canvas, dark_image=canvas, size=(size, size))
 def focus_process_window(pid: int) -> bool:
-    """Brings a visible window for the given PID to the foreground on Windows or macOS."""
+    """Brings the main visible window for the given PID to the foreground on Windows or macOS."""
     if os.name == "nt":
         user32 = ctypes.windll.user32
+        kernel32 = ctypes.windll.kernel32
         WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
         matched_hwnds: list[int] = []
 
         def enum_cb(hwnd, _lparam):
-            if user32.IsWindowVisible(hwnd):
+            if user32.IsWindowVisible(hwnd) and user32.GetWindowTextLengthW(hwnd) > 0:
                 proc_id = ctypes.c_ulong()
                 user32.GetWindowThreadProcessId(hwnd, ctypes.byref(proc_id))
                 if proc_id.value == pid:
@@ -331,15 +332,26 @@ def focus_process_window(pid: int) -> bool:
             return True
 
         user32.EnumWindows(WNDENUMPROC(enum_cb), 0)
-
         if not matched_hwnds:
             return False
 
         hwnd = matched_hwnds[0]
-        SW_RESTORE = 9
         if user32.IsIconic(hwnd):
-            user32.ShowWindow(hwnd, SW_RESTORE)
-        user32.SetForegroundWindow(hwnd)
+            user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+        else:
+            user32.ShowWindow(hwnd, 5)  # SW_SHOW
+
+        fg_hwnd = user32.GetForegroundWindow()
+        fg_tid = user32.GetWindowThreadProcessId(fg_hwnd, None)
+        cur_tid = kernel32.GetCurrentThreadId()
+        if fg_tid and fg_tid != cur_tid:
+            user32.AttachThreadInput(cur_tid, fg_tid, True)
+            user32.SetForegroundWindow(hwnd)
+            user32.BringWindowToTop(hwnd)
+            user32.AttachThreadInput(cur_tid, fg_tid, False)
+        else:
+            user32.SetForegroundWindow(hwnd)
+            user32.BringWindowToTop(hwnd)
         return True
 
     if sys.platform == "darwin":
@@ -357,7 +369,9 @@ def focus_process_window(pid: int) -> bool:
             return True
         except OSError:
             return False
+
     return False
+
 HASH_ITERS = 600_000
 MAX_ATTEMPTS = 5
 LOCKOUT_SECONDS = 30
@@ -1128,6 +1142,16 @@ class DesktopFrame(ctk.CTkFrame):
                     pass
 
             threading.Thread(target=_watch_early_crash, daemon=True).start()
+        display_name = script_path.stem.replace("_", " ").title()
+        self.running_apps.append(
+            {
+                "name": display_name,
+                "path": script_path,
+                "proc": proc,
+                "mode": "CLI" if cli_mode else "GUI",
+            }
+        )
+        self._render_taskbar()
 
     def _poll_running_apps(self) -> None:
         """Removes apps whose processes have exited and refreshes the taskbar."""
@@ -1656,10 +1680,19 @@ class PyOS(ctk.CTk):
         self.title("PyOS")
         ico_path = get_bundled_resource("pyos.ico")
         if ico_path.exists():
-            try:
-                self.iconbitmap(default=str(ico_path))
-            except Exception:
-                pass
+            def _apply_window_icon():
+                try:
+                    self.iconbitmap(default=str(ico_path))
+                    with Image.open(ico_path) as im:
+                        ico_64 = ImageTk.PhotoImage(im.resize((64, 64), Image.Resampling.LANCZOS))
+                        ico_32 = ImageTk.PhotoImage(im.resize((32, 32), Image.Resampling.LANCZOS))
+                        self._win_icons = (ico_64, ico_32)
+                        self.iconphoto(True, ico_64, ico_32)
+                except Exception:
+                    pass
+
+            self.after(250, _apply_window_icon)
+
 
         self.geometry("860x560")
         self.minsize(680, 460)
