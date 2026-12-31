@@ -137,7 +137,7 @@ jobs:
 
           # Preinstall child app dependencies into the bundled macOS runtime
           ./dist/PyOS_macOS/runtime/bin/python3 -m pip install --upgrade pip
-          ./dist/PyOS_macOS/runtime/bin/python3 -m pip install --prefer-binary customtkinter pillow psutil certifi
+          ./dist/PyOS_macOS/runtime/bin/python3 -m pip install customtkinter pillow psutil certifi tkinterweb
           ./dist/PyOS_macOS/runtime/bin/python3 -m pip install --prefer-binary tkinterweb || true
 
           # Ad-hoc sign bundled binaries so macOS Gatekeeper accepts the folder cleanly

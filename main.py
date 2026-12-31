@@ -34,14 +34,15 @@ except ImportError:
     certifi = None
 
 if getattr(sys, "frozen", False):
-    exe_path = Path(sys.executable).absolute()
-    if sys.platform == "darwin" and ".app" in exe_path.parts:
-        app_bundle = next(p for p in exe_path.parents if p.suffix == ".app")
+    exe_path = Path(sys.executable).resolve()
+    app_bundle = next((p for p in exe_path.parents if p.suffix == ".app"), None)
+    if sys.platform == "darwin" and app_bundle is not None:
         BASE_DIR = app_bundle.parent
     else:
         BASE_DIR = exe_path.parent
 else:
     BASE_DIR = Path(__file__).resolve().parent
+
 
 
 
@@ -51,7 +52,7 @@ SETTINGS_FILE = BASE_DIR / "settings.json"
 WALLPAPERS_DIR = BASE_DIR / "wallpapers"
 NOTIFY_FILE = BASE_DIR / "notifications.json"
 
-APP_VERSION = "1.1.5"
+APP_VERSION = "1.1.6"
 GITHUB_REPO = "Mibs314/PyOS"
 LATEST_RELEASE_API = urlunsplit(("https", "api." + "github.com", f"/repos/{GITHUB_REPO}/releases/latest", "", ""))
 RELEASES_PAGE_URL = urlunsplit(("https", "github.com", f"/{GITHUB_REPO}/releases/latest", "", ""))

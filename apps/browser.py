@@ -4,8 +4,15 @@ import webbrowser
 from urllib.parse import urlencode, urlsplit, urlunsplit
 import customtkinter as ctk
 from tkinter import messagebox
-import tkinterweb
 from _theme_sync import init_theme, sync_live_theme
+import os
+try:
+    import certifi
+    os.environ.setdefault("SSL_CERT_FILE", certifi.where())
+    os.environ.setdefault("REQUESTS_CA_BUNDLE", certifi.where())
+except ImportError:
+    pass
+
 
 # 1. Apply saved appearance mode & accent color before creating widgets
 init_theme()
@@ -102,7 +109,9 @@ class Pynternet(ctk.CTk):
             command=self._on_engine_change,
         )
         self.engine_menu.grid(row=0, column=3, padx=6, pady=10)
-        self.engine_menu.set(EMBEDDED_ENGINE)
+        has_embedded = importlib.util.find_spec("tkwebview") is not None or importlib.util.find_spec("tkinterweb") is not None
+        self.engine_menu.set(EMBEDDED_ENGINE if has_embedded else "Google")
+
 
         ctk.CTkButton(
             navbar,
@@ -259,7 +268,7 @@ class Pynternet(ctk.CTk):
             self.embedded_frame.grid_rowconfigure(0, weight=1)
             return
         except Exception as error:
-            self._show_embedded_error(error)
+            self._show_embedded_error(f"{type(error).__name__}: {error}\nInterpreter: {sys.executable}")
 
     def _show_embedded_error(self, error):
         self.embedded_frame.grid_remove()
