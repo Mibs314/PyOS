@@ -27,6 +27,17 @@ try:
 except ImportError:
     winsound = None
 import webbrowser
+import ssl
+try:
+    import certifi
+except ImportError:
+    certifi = None
+
+def _get_ssl_context() -> ssl.SSLContext:
+    """Uses certifi's bundled CA roots if installed so frozen builds don't depend on old OS root stores."""
+    if certifi is not None:
+        return ssl.create_default_context(cafile=certifi.where())
+    return ssl.create_default_context()
 
 
 GUI_MODULES = {
@@ -153,7 +164,7 @@ SETTINGS_FILE = BASE_DIR / "settings.json"
 WALLPAPERS_DIR = BASE_DIR / "wallpapers"
 NOTIFY_FILE = BASE_DIR / "notifications.json"
 
-APP_VERSION = "1.0.9"
+APP_VERSION = "1.1.0"
 GITHUB_REPO = "Mibs314/PyOS"
 LATEST_RELEASE_API = urlunsplit(("https", "api." + "github.com", f"/repos/{GITHUB_REPO}/releases/latest", "", ""))
 RELEASES_PAGE_URL = urlunsplit(("https", "github.com", f"/{GITHUB_REPO}/releases/latest", "", ""))
@@ -1357,7 +1368,7 @@ class DesktopFrame(ctk.CTkFrame):
                         "Accept": "application/vnd.github+json",
                     },
                 )
-                with urllib.request.urlopen(req, timeout=10) as resp:
+                with urllib.request.urlopen(req, timeout=10, context=_get_ssl_context()) as resp:
                     payload = json.loads(resp.read().decode("utf-8"))
 
                 latest_tag = str(payload.get("tag_name", "")).strip()
@@ -1461,8 +1472,9 @@ class DesktopFrame(ctk.CTkFrame):
                 if apps_zip_url:
                     staged_zip = tmp_dir / f"pyos_apps_{os.getpid()}.zip"
                     req_zip = urllib.request.Request(apps_zip_url, headers=headers)
-                    with urllib.request.urlopen(req_zip, timeout=60) as resp:
+                    with urllib.request.urlopen(req_zip, timeout=60, context=_get_ssl_context()) as resp:
                         staged_zip.write_bytes(resp.read())
+
 
                     updated_apps_count = self._extract_default_apps(staged_zip)
                     staged_zip.unlink(missing_ok=True)
@@ -1496,7 +1508,7 @@ class DesktopFrame(ctk.CTkFrame):
                     else:
                         staged_exe = tmp_dir / f"PyOS_update_{os.getpid()}.exe"
                         req_exe = urllib.request.Request(bin_url, headers=headers)
-                        with urllib.request.urlopen(req_exe, timeout=90) as resp:
+                        with urllib.request.urlopen(req_exe, timeout=90, context=_get_ssl_context()) as resp:
                             data = resp.read()
 
                         if len(data) < 1_000_000 or not data.startswith(b"MZ"):

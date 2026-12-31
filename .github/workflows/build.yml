@@ -23,13 +23,13 @@ jobs:
       - name: Install build dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install pyinstaller customtkinter pillow psutil
+          python -m pip install pyinstaller customtkinter pillow psutil certifi
 
       - name: Build PyOS.exe, apps.zip, and PyOS_Portable.zip
         shell: pwsh
         run: |
           # 1. Build standalone PyOS.exe and apps.zip
-          python -m PyInstaller --clean -y --noupx --onefile --noconsole --icon pyos.ico --add-data "pyos.ico;." --collect-all customtkinter --collect-all PIL --name PyOS main.py
+          python -m PyInstaller --clean -y --noupx --onefile --noconsole --icon pyos.ico --add-data "pyos.ico;." --collect-all customtkinter --collect-all PIL --collect-data certifi --name PyOS main.py
           Compress-Archive -Path .\apps\*.py -DestinationPath .\dist\apps.zip -Force
 
           # 2. Assemble clean PyOS_Portable folder
@@ -93,11 +93,11 @@ jobs:
       - name: Install dependencies
         run: |
           python3 -m pip install --upgrade pip
-          python3 -m pip install pyinstaller customtkinter pillow psutil
+          python -m pip install pyinstaller customtkinter pillow psutil certifi
 
       - name: Build PyOS.app and PyOS-macOS.zip
         run: |
-          python3 -m PyInstaller --clean -y --windowed --collect-all customtkinter --collect-all PIL --name PyOS main.py
+          python3 -m PyInstaller --clean -y --windowed --collect-all customtkinter --collect-all PIL --collect-data certifi --name PyOS main.py
           mkdir -p dist/PyOS_macOS
           cp -R dist/PyOS.app dist/PyOS_macOS/
           cp -R apps dist/PyOS_macOS/
