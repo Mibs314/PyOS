@@ -11,8 +11,6 @@ root.title("Stopwatch and Timer")
 
 sync_live_theme(root)
 
-root.after(500, lambda: root.state("zoomed"))
-
 title_font = ctk.CTkFont(family="Segoe UI", size=20, weight="bold")
 body_font = ctk.CTkFont(family="Segoe UI", size=14)
 large_font = ctk.CTkFont(family="Segoe UI", size=50)

@@ -58,7 +58,11 @@ jobs:
           }
 
           # 5. Install GUI & app dependencies into portable runtime
-          python -m pip install --target "$portable\runtime\Lib\site-packages" customtkinter pillow psutil certifi tkwebview
+          python -m pip install --target "$portable\runtime\Lib\site-packages" customtkinter pillow psutil certifi tkwebview tkinterweb pygame
+
+          # Smoke-test bundled portable runtime imports
+          & "$portable\runtime\python.exe" -c "import customtkinter, PIL, psutil, certifi, pygame, tkwebview, tkinterweb; print('Windows runtime OK')"
+
           # 6. Compress into dist\PyOS_Portable.zip
           Compress-Archive -Path $portable -DestinationPath "dist\PyOS_Portable.zip" -Force
 
@@ -137,8 +141,10 @@ jobs:
 
           # Preinstall child app dependencies into the bundled macOS runtime
           ./dist/PyOS_macOS/runtime/bin/python3 -m pip install --upgrade pip
-          ./dist/PyOS_macOS/runtime/bin/python3 -m pip install customtkinter pillow psutil certifi tkinterweb
-          ./dist/PyOS_macOS/runtime/bin/python3 -m pip install --prefer-binary tkinterweb || true
+          ./dist/PyOS_macOS/runtime/bin/python3 -m pip install customtkinter pillow psutil certifi tkinterweb pygame
+
+          # Smoke-test bundled macOS runtime imports
+          ./dist/PyOS_macOS/runtime/bin/python3 -c "import customtkinter, PIL, psutil, certifi, pygame, tkinterweb; print('macOS runtime OK')"
 
           # Ad-hoc sign bundled binaries so macOS Gatekeeper accepts the folder cleanly
           codesign --force --deep --sign - dist/PyOS_macOS/PyOS.app

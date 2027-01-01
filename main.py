@@ -52,7 +52,7 @@ SETTINGS_FILE = BASE_DIR / "settings.json"
 WALLPAPERS_DIR = BASE_DIR / "wallpapers"
 NOTIFY_FILE = BASE_DIR / "notifications.json"
 
-APP_VERSION = "1.1.6"
+APP_VERSION = "1.1.7"
 GITHUB_REPO = "Mibs314/PyOS"
 LATEST_RELEASE_API = urlunsplit(("https", "api." + "github.com", f"/repos/{GITHUB_REPO}/releases/latest", "", ""))
 RELEASES_PAGE_URL = urlunsplit(("https", "github.com", f"/{GITHUB_REPO}/releases/latest", "", ""))
@@ -222,7 +222,11 @@ APP_ICON_PRESETS = {
     "image_viewer": ("#be4bdb", "🖼"),
     "messages": ("#339af0", "✉"),
     "calendar_app": ("#e8590c", "📅"),
-    "snake": ("#2f9e44", "🐍")
+    "snake": ("#2f9e44", "🐍"),
+    "game_2048": ("#f59f00", "🔢"),
+    "pixel_studio": ("#e64980", "🎨"),
+    "music_player": ("#e64980", "🎵"),
+    "virtual_pet": ("#f06595", "🐾"),
 }
 
 FALLBACK_COLORS = ["#228be6", "#40c057", "#7950f2", "#f59f00", "#e64980", "#15aabf"]
